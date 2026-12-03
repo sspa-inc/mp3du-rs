@@ -60,7 +60,7 @@ What this changes:
       - up to 22.6 days of 1,375 (1.6%) in Example 1a's particle fan and 17.6 days (1.2%) in Example 1b's;
       - in Example 3, up to 7.1% with Dormand-Prince and 4.0% with Cash-Karp.
 
-      Those particles now end on the face of the constant-head cells they enter, where they used to end wherever their last step landed inside it. (Corrected after the release: the first text gave only the 2.05 days and 0.24%.)
+      Those particles now end on the face of the constant-head cells they enter, where they used to end wherever their last step landed inside them. (Corrected after the release: the first text gave only the 2.05 days and 0.24%.)
     - In the guide's Examples 1a, 2, 3, 6 and 7, no particle changed fate and no step was added or removed. Examples 2, 6 and 7 are unchanged.
     - In the User Guide's Example 5a with dispersion, a review found no fate changes; some capture times moved earlier, by up to 6.7 days.
     - **Where one step spans two capturing cells,** the particle is now captured by the first it enters, so its status and cell can change: in a test with steps about one cell long, 0.4% of particles were captured by another boundary. No particle that was captured is now left uncaptured, or the reverse.
