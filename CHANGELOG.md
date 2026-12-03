@@ -1,5 +1,80 @@
 # Changelog
 
+## 0.1.10 (2026-12-03)
+
+Changes since 0.1.9. This release makes three fixes:
+- **The random numbers of dispersion runs:** a particle restarted with the same ID replayed the random numbers of its previous run, so a transient model run as a chain of restarts spread its particles too far. The release also adds an optional `seed`.
+- **The step size of the RK4 step-doubling solver:** its growth now follows mod-PATH3DU 2.1.9's rule, so last-digit changes of the input no longer flip it.
+- **Capture on entry:** a particle that enters a capturing cell through a side face, or a well's capture circle, is now captured where it enters, not where its step ends.
+
+What this changes:
+- **Every dispersion run (GSDE or Itô) now follows different random paths from 0.1.9.** Its statistics are the same within their sampling error.
+- **Runs with the RK4 step-doubling solver move slightly.** In the User Guide's examples, travel times change by up to 0.17%, and no particle changes fate.
+- **Particles captured on entry end slightly earlier, with any solver.** In the guide's examples, their capture times move by up to 0.24%, and no particle changes fate.
+- **Other runs without dispersion are unchanged.**
+
+### Fixed
+- **Particles restarted with the same IDs no longer replay their random numbers.**
+  - **The fault:** the dispersion's random numbers were seeded by the particle ID alone. A transient model is often run as a chain of runs, one per stress period, each restarting the particles from where the last run left them, with the same IDs. Each restart then drew the same random numbers, so the dispersive moves of successive runs were the same, and the variance grew with the square of the number of restarts instead of in proportion to the time. N restarts gave up to N times the variance, with no warning.
+  - **Measured with 0.1.9:** uniform flow, α_L = 1 m, α_TH = 0.1 m, 2,000 particles, 180 days. One run gave 1.02 and 1.01 times the exact variances. Six 30-day restarts with the same IDs gave 6.3 and 6.1 times; with new IDs at each restart, 1.00 and 0.96 times. With 0.1.10, the six restarts with the same IDs give 1.01 and 1.05 times.
+  - **Now, by default:** the random numbers are seeded by the particle ID and its start x and y, bit for bit. A restarted particle starts from where it was left, so it draws new numbers by itself. The same input still gives the same run, on any number of threads.
+  - **Who is affected,** in any dispersion run (GSDE or Itô):
+    - anyone who restarted particles with the same IDs;
+    - scripts that gave many particles the same ID. In 0.1.9 those particles took the same random steps wherever they started, so they moved in lockstep.
+
+    Runs without dispersion are unchanged.
+  - **Every dispersion run changes:** each particle now follows a different, equally valid, random path. Statistics, such as plume moments, concentrations and capture fractions, stay the same within their sampling error. Results are no longer the same as 0.1.9's particle by particle.
+  - **Also new in the key:**
+    - **The tracking direction:** a backward run no longer reuses a forward run's draws.
+    - **A count of repeated IDs:** particles given the same ID in one run no longer share their draws. In 0.1.9, 1,000 particles with one ID at one point took one path, and particles with one ID at different points took the same random steps.
+  - **What the default keeps, and what it doesn't:**
+    - **Common random numbers are kept for runs without restarts.** Two runs that differ only in the flow, such as two scenarios or the runs of a finite-difference derivative in PEST, draw the same numbers for the same IDs and start points, as in 0.1.9. The start's z is not part of the key, because local z is measured on the saturated thickness: in a convertible cell, the elevation of the same start changes with the heads. Leaving z out also keeps the layering out of the key; a column cut into thin identical layers gives each particle the same numbers as one thick layer.
+    - **Common random numbers through a chain of restarts are not kept.** Each restart point is a result of the previous run, and it differs between scenarios. For two flow scenarios 0.1% apart, the correlation of the end points fell from 1.00 in one run to about 0.2 after six restarts. The same holds for a start point that is itself varied, such as a source location estimated by PEST. Use a seed for these (below).
+    - **Where the default still replays draws:**
+      - **A particle that moved only vertically,** with no horizontal displacement at all, replays its draws when restarted. That takes purely vertical flow and no transverse dispersion.
+      - **Restarts read back from a file with rounded positions,** such as text with few decimals, float32 or a DBF field. A slow particle whose saved x and y round back to the values it started the run with replays its draws, and its spread then shrinks over many restarts. Keep full double precision in restart files, or use a seed.
+      - **A release repeated from the same points with the same IDs,** such as one run per pulse: each pulse takes the same random paths. Give each pulse its own seed, or its own IDs.
+- **New: an optional `seed` in the configuration** (`"seed": 12` in the JSON). It is a whole number from 0 to 18446744073709551615, written as an integer or with a zero fraction (`12.0`). Any other value is refused with an error that names the seed.
+  - **What it does:** with a seed, a particle's random numbers are keyed by the seed and its ID, not by where it starts.
+    - Runs with the same seed and IDs share their draws even where their start points differ, also through a chain of restarts. Two flow scenarios 0.1% apart, each a chain of six restarts, end with correlated end points (above 0.99).
+    - A new seed gives a new, independent set of draws: a new realization of the same release.
+  - **In a chain of restarts, give each run its own seed,** for example the stress period's number, and give the same seeds to every scenario. **The same seed in successive runs of a chain replays the draws,** as the ID alone did in 0.1.9.
+  - **How long the shared draws keep paths together:** they keep two runs' paths close while both runs take the same dispersion intervals. Once a changed flow changes a step decision, the same draws fall at different times, and the paths drift apart.
+  - **Configurations without a seed** read and write as before.
+- **Rust API:**
+  - `SimulationConfig` has a new public field `seed: Option<u64>`, so struct literals need `seed: None`.
+  - `DispersionCalculator::new`, `GsdeDispersion::new` and `ItoDispersion::new` now take the key of the random numbers, not the particle ID; the argument's type is unchanged. `mp3du_dispersion::method::stream_key` and `stream_keys` make the keys.
+- **The RK4 step-doubling solver's step no longer flips with the last digits of the input.**
+  - **The fault:** after an accepted step, the next step could grow 5 times when the step's error estimate was above 1e-12, but only 4 times when it was at or below 1e-12, which is round-off. A last-digit change of the flows flipped the choice, and with it the steps that followed. Single travel times then moved by up to 0.25%. In the User Guide's Example 3, 24 runs whose flows differed only in their last digits gave particle 2 travel times from 0% to +0.25% of mod-PATH3DU 2.1.9's.
+  - **Now:** the growth is safety / error^0.2, never more than 4 times, as in mod-PATH3DU 2.1.9 and in MP3DU-RS's other adaptive solvers. It no longer jumps as the error estimate changes. The same 24 runs now agree with each other to 0.0002%.
+  - **What it changes:** with this solver, steps grow at most 4 times instead of 5, so runs take a few more steps (about 1 to 4% in the guide's examples). In the guide's Examples 1a, 2, 3, 6 and 7, no particle changed fate. End times moved by up to 0.17% (Example 1a), and end points by up to 0.78 ft (Example 6). The other solvers are unchanged.
+  - **What it does not change:** how far Example 3's travel times are from mod-PATH3DU 2.1.9's on average. Only their scatter fell. Particle 2 stayed +0.23% from 2.1.9 in every one of the 24 runs; that came from the capture (next item).
+- **A particle that enters a capturing cell through a side face is captured at the face.**
+  - **The fault:** capture was checked only where a step ended. A particle that entered a cell that captures on entry (IFACE 0 without a capture radius, IFACE 2 or 7, or a cell on the model's edge) through a side face was captured where the step that took it there ended, up to one step inside the cell. Its capture time was late by the time that part of the step took. The same held where a particle entered a well's capture circle. mod-PATH3DU 2.1.9 does the same.
+  - **Now:** a step that ends in such a capture is cut at the first point along it where the capture begins, the cell's face or the circle, and its time is cut in proportion. This is how steps were already cut at top and bottom faces (since 0.1.7). A step that also reaches a top or bottom face is cut where it enters the capture, if that comes first.
+    - **A cell on the model's edge** now ends its particles at the cell's inner face, where they enter it, not inside it. In mod-PATH3DU, such cells are where its water-level-map velocities are unreliable.
+    - **Still captured where the step ends:** a particle released in a capturing cell, and one that a dispersive displacement carries into one. Captures by a drift element (water-level-map runs) are not cut.
+    - **A step that passes through a capture** and ends outside it is still not captured, as before.
+  - **What it changes:** only the last step of a captured particle.
+    - In the guide's Examples 1a, 2, 3, 6 and 7, no particle changed fate, no step was added or removed, and capture times moved earlier by up to 2.05 days of about 1,340 in Example 1a and up to 0.24% in Example 3. Examples 2, 6 and 7 are unchanged.
+    - In the User Guide's Example 5a with dispersion, a review found no fate changes; some capture times moved earlier, by up to 6.7 days.
+    - **Where one step spans two capturing cells,** the particle is now captured by the first it enters, so its status and cell can change: in a test with steps about one cell long, 0.4% of particles were captured by another boundary. No particle that was captured is now left uncaptured, or the reverse.
+  - **Against mod-PATH3DU 2.1.9:** in Example 3, particle 2 is now 0.011% from 2.1.9 (it was 0.23%), and the 16 particles differ by 0.057% on average (0.069% with 0.1.9, 0.078% with the RK4 fix alone). 2.1.9 records its particles past the face, so it differs from MP3DU-RS by up to a step's overshoot, which is small in this example.
+- **For PEST and other finite-difference derivatives:** with these two fixes, a travel time's derivative with respect to a parameter is much less noisy. Scaling the porosity of Example 3 by 1 ± h, against the exact derivative:
+  - **0.1.9:** at h = 1e-5, a median error of 480%.
+  - **0.1.10:**
+    - h = 5e-4 or more: within 10% for every particle;
+    - h = 1e-2: within 2% for every particle;
+    - h = 1e-5 or less: still errors above 100% for some particles.
+
+    Travel times still respond in small jumps, of up to about 0.03%, to step decisions such as accepting or rejecting a step and the step limits.
+  - **Use increments of 1e-3 or more**, and check the derivatives of particle results before relying on them.
+- **mod-PATH3DU 2.1.9** (the update of 11/26/2026) seeds each particle by its row number in the start file. A chain of runs therefore replays the draws wherever a restart file keeps a particle at the same row, as the end-point table does when no earlier particle has been dropped. Within one run it does not replay, and it carries particles through all stress periods in one run, so it needs no restarts.
+
+### Known issues
+As described for 0.1.9, except capture in a cell entered through a side face (fixed above), and:
+- **The GSDE at long steps near the top and bottom of a layer.** With steps whose vertical spread (one standard deviation) is a third to a half of the layer's thickness, the top and bottom tenths of an evenly mixed layer end about 5% short, and the middle tenths 2–3% too full. The test of this case passed in 0.1.9 only with its particular random numbers; new random numbers showed the shortfall in 0.1.9 as well. With a spread of a seventh to a fifth of the layer, the tenths are within 2–4%, about the sampling error.
+
 ## 0.1.9 (2026-11-26)
 
 Changes since 0.1.8. This is a speed release for transient models on Waterloo velocity fields: the fit of each cell is built once, by a faster solve that is also more accurate in some cells, and is reused in later time steps. A steady run, or the first time step of a transient one, gains only from the faster first fit of each cell.
