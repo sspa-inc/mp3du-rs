@@ -10,7 +10,7 @@ Changes since 0.1.9. This release makes three fixes:
 What this changes:
 - **Every dispersion run (GSDE or Itô) now follows different random paths from 0.1.9.** Its statistics are the same within their sampling error.
 - **Runs with the RK4 step-doubling solver move slightly.** In the User Guide's examples, travel times change by up to 0.17%, and no particle changes fate.
-- **Particles captured on entry end slightly earlier, with any solver.** In the guide's examples, their capture times move by up to 0.24%, and no particle changes fate.
+- **Particles captured on entry end earlier, with any solver,** by the part of their last step that lay inside the capture. In the User Guide's examples no particle changes fate; capture times move by up to 0.24% with the guide's settings for Example 3, but by up to 1.6% in Example 1a's particle fan and 7.1% in Example 3 run with Dormand-Prince, whose last steps are long. (Corrected after the release: it first said up to 0.24% throughout.)
 - **Other runs without dispersion are unchanged.**
 
 ### Fixed
@@ -56,7 +56,12 @@ What this changes:
     - **Still captured where the step ends:** a particle released in a capturing cell, and one that a dispersive displacement carries into one. Captures by a drift element (water-level-map runs) are not cut.
     - **A step that passes through a capture** and ends outside it is still not captured, as before.
   - **What it changes:** only the last step of a captured particle.
-    - In the guide's Examples 1a, 2, 3, 6 and 7, no particle changed fate, no step was added or removed, and capture times moved earlier by up to 2.05 days of about 1,340 in Example 1a and up to 0.24% in Example 3. Examples 2, 6 and 7 are unchanged.
+    - **The size of the change is the part of the last step that lay inside the capture,** so it grows with the step length. With the solvers and step limits the guide's examples use, particles ended earlier by up to 2.05 days of about 1,340 for the six particles of Example 1a, and by up to 0.24% in Example 3 (RK4). Against 0.1.9, with the RK4 fix included, the User Guide session's reruns found:
+      - up to 22.6 days of 1,375 (1.6%) in Example 1a's particle fan and 17.6 days (1.2%) in Example 1b's;
+      - in Example 3, up to 7.1% with Dormand-Prince and 4.0% with Cash-Karp.
+
+      Those particles now end on the face of the constant-head cells they enter, where they used to end wherever their last step landed inside it. (Corrected after the release: the first text gave only the 2.05 days and 0.24%.)
+    - In the guide's Examples 1a, 2, 3, 6 and 7, no particle changed fate and no step was added or removed. Examples 2, 6 and 7 are unchanged.
     - In the User Guide's Example 5a with dispersion, a review found no fate changes; some capture times moved earlier, by up to 6.7 days.
     - **Where one step spans two capturing cells,** the particle is now captured by the first it enters, so its status and cell can change: in a test with steps about one cell long, 0.4% of particles were captured by another boundary. No particle that was captured is now left uncaptured, or the reverse.
   - **Against mod-PATH3DU 2.1.9:** in Example 3, particle 2 is now 0.011% from 2.1.9 (it was 0.23%), and the 16 particles differ by 0.057% on average (0.069% with 0.1.9, 0.078% with the RK4 fix alone). 2.1.9 records its particles past the face, so it differs from MP3DU-RS by up to a step's overshoot, which is small in this example.
